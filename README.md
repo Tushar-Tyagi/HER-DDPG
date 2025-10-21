@@ -13,17 +13,16 @@ This project implements the [HER paper](https://arxiv.org/abs/1707.01495) which 
 ## Usage
 
 ### Training
-`python scripts/train.py –env FetchReach-v2 –epochs 200 –strategy future`
+`python train.py –env FetchReach-v2 –epochs 200 –strategy future`
 
 ### Evaluation
-`python scripts/evaluate.py –checkpoint checkpoints/her_ddpg_epoch_200.pt`
+`python evaluate.py –checkpoint checkpoints/her_ddpg_epoch_200.pt`
 
 ## Project Structure
 
 - `her_ddpg/her_ddpg`: Agent implementations
 - `her_ddpg/networks/`: Actor and Critic networks
 - `her_ddpg/replay_buffer`: HER replay buffer
-- `scripts/`: Training and evaluation scripts
 
 ## Key Features
 

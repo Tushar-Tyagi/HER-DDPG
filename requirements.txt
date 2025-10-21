@@ -9,3 +9,4 @@ tensorboard>=2.13.0
 matplotlib>=3.7.0
 imageio>=2.31.0
 imageio[ffmpeg]>=2.31.0
+gymnasium-robotics==1.4.1
