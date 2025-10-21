@@ -2,12 +2,16 @@ import gymnasium as gym
 import numpy as np
 import torch
 import argparse
+import os
 from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 from mpl_toolkits.mplot3d import Axes3D
 import imageio
 from collections import deque
+from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+import glob
+from datetime import datetime
 
 from her_ddpg.her_ddpg import HER_DDPG
 
@@ -211,51 +215,92 @@ def create_trajectory_animation(
     plt.close()
 
 def plot_learning_curves(
-    log_file='training_log.txt',
+    log_dir='runs',
     save_path='learning_curves.png'
 ):
     """
-    Plot learning curves from training logs.
+    Plot learning curves from TensorBoard logs.
     
     Args:
-        log_file: Path to training log file
+        log_dir: Directory containing TensorBoard logs
         save_path: Path to save the plot
     """
-    # This assumes you've logged data during training
-    # You would need to implement logging in train.py
+    # Find the most recent log directory
+    log_dirs = glob.glob(f"{log_dir}/her_ddpg_*")
+    if not log_dirs:
+        print("No TensorBoard logs found!")
+        return
     
+    latest_log = max(log_dirs, key=os.path.getctime)
+    print(f"Loading TensorBoard logs from: {latest_log}")
+    
+    # Load TensorBoard data
+    event_acc = EventAccumulator(latest_log)
+    event_acc.Reload()
+    
+    # Get available tags
+    tags = event_acc.Tags()['scalars']
+    
+    # Create figure
     fig, axes = plt.subplots(2, 2, figsize=(15, 10))
+    fig.suptitle(f'Training Metrics\nFrom: {os.path.basename(latest_log)}', 
+                fontsize=16, fontweight='bold')
     
-    # Example plots (you'll need to load actual data)
-    epochs = range(100)
+    # Plot Success Rate
+    if 'train/success_rate' in tags:
+        success_events = event_acc.Scalars('train/success_rate')
+        steps, values = zip(*[(e.step, e.value) for e in success_events])
+        axes[0, 0].plot(steps, values, 'b-', linewidth=2, label='Train')
     
-    # Success Rate
-    axes[0, 0].plot(epochs, np.random.rand(100).cumsum() / np.arange(1, 101), 'b-', linewidth=2)
+    if 'eval/success_rate' in tags:
+        eval_events = event_acc.Scalars('eval/success_rate')
+        steps, values = zip(*[(e.step, e.value) for e in eval_events])
+        axes[0, 0].plot(steps, values, 'r--', linewidth=2, label='Eval')
+    
     axes[0, 0].set_xlabel('Epoch', fontsize=12)
     axes[0, 0].set_ylabel('Success Rate', fontsize=12)
-    axes[0, 0].set_title('Success Rate over Training', fontsize=14, fontweight='bold')
+    axes[0, 0].set_title('Success Rate over Training', fontsize=14)
     axes[0, 0].grid(True, alpha=0.3)
+    axes[0, 0].legend()
     
-    # Average Reward
-    axes[0, 1].plot(epochs, -50 + np.random.randn(100).cumsum(), 'g-', linewidth=2)
+    # Plot Average Reward
+    if 'train/avg_reward' in tags:
+        reward_events = event_acc.Scalars('train/avg_reward')
+        steps, values = zip(*[(e.step, e.value) for e in reward_events])
+        axes[0, 1].plot(steps, values, 'g-', linewidth=2, label='Train')
+    
+    if 'eval/avg_reward' in tags:
+        eval_events = event_acc.Scalars('eval/avg_reward')
+        steps, values = zip(*[(e.step, e.value) for e in eval_events])
+        axes[0, 1].plot(steps, values, 'r--', linewidth=2, label='Eval')
+    
     axes[0, 1].set_xlabel('Epoch', fontsize=12)
     axes[0, 1].set_ylabel('Average Reward', fontsize=12)
-    axes[0, 1].set_title('Average Reward over Training', fontsize=14, fontweight='bold')
+    axes[0, 1].set_title('Average Reward over Training', fontsize=14)
     axes[0, 1].grid(True, alpha=0.3)
+    axes[0, 1].legend()
     
-    # Critic Loss
-    axes[1, 0].plot(epochs, 10 * np.exp(-epochs / 20) + np.random.randn(100) * 0.5, 'r-', linewidth=2)
+    # Plot Critic Loss
+    if 'train/critic_loss' in tags:
+        critic_events = event_acc.Scalars('train/critic_loss')
+        steps, values = zip(*[(e.step, e.value) for e in critic_events])
+        axes[1, 0].plot(steps, values, 'r-', linewidth=2)
+    
     axes[1, 0].set_xlabel('Epoch', fontsize=12)
     axes[1, 0].set_ylabel('Critic Loss', fontsize=12)
-    axes[1, 0].set_title('Critic Loss over Training', fontsize=14, fontweight='bold')
+    axes[1, 0].set_title('Critic Loss over Training', fontsize=14)
     axes[1, 0].grid(True, alpha=0.3)
     axes[1, 0].set_yscale('log')
     
-    # Actor Loss
-    axes[1, 1].plot(epochs, -5 * np.exp(-epochs / 30) + np.random.randn(100) * 0.2, 'm-', linewidth=2)
+    # Plot Actor Loss
+    if 'train/actor_loss' in tags:
+        actor_events = event_acc.Scalars('train/actor_loss')
+        steps, values = zip(*[(e.step, e.value) for e in actor_events])
+        axes[1, 1].plot(steps, values, 'm-', linewidth=2)
+    
     axes[1, 1].set_xlabel('Epoch', fontsize=12)
     axes[1, 1].set_ylabel('Actor Loss', fontsize=12)
-    axes[1, 1].set_title('Actor Loss over Training', fontsize=14, fontweight='bold')
+    axes[1, 1].set_title('Actor Loss over Training', fontsize=14)
     axes[1, 1].grid(True, alpha=0.3)
     
     plt.tight_layout()
@@ -365,7 +410,7 @@ def main():
     parser.add_argument('--checkpoint', type=str, required=True, help='Path to model checkpoint')
     parser.add_argument('--env', type=str, default='FetchReach-v2', help='Environment name')
     parser.add_argument('--mode', type=str, default='realtime', 
-                       choices=['realtime', 'trajectory', 'distribution', 'all'],
+                       choices=['realtime', 'trajectory', 'distribution', 'learning_curves', 'all'],
                        help='Visualization mode')
     parser.add_argument('--num-episodes', type=int, default=5, help='Number of episodes')
     parser.add_argument('--save-dir', type=str, default='visualizations', help='Directory to save outputs')
@@ -419,6 +464,12 @@ def main():
         print("Visualizing goal distribution...")
         print("="*50)
         visualize_goal_distribution(agent, args.env, save_path=save_dir / 'goal_distribution.png')
+    
+    if args.mode == 'learning_curves' or args.mode == 'all':
+        print("\n" + "="*50)
+        print("Plotting learning curves from TensorBoard logs...")
+        print("="*50)
+        plot_learning_curves(log_dir='runs', save_path=save_dir / 'learning_curves.png')
     
     print("\n" + "="*50)
     print("Visualization complete!")

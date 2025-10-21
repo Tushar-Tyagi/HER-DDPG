@@ -7,6 +7,7 @@ import argparse
 from tqdm import tqdm
 import wandb
 from datetime import datetime
+from torch.utils.tensorboard import SummaryWriter
 
 from her_ddpg.her_ddpg import HER_DDPG
 from her_ddpg.environments.parallel_env import ParallelEnvWrapper
@@ -288,29 +289,39 @@ def train_her_ddpg(
     print("Agent initialized!\n")
     
     # Initialize logging
+    # Create TensorBoard writer
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    tensorboard_dir = Path("runs") / f"her_ddpg_{env_name}_{timestamp}"
+    writer = SummaryWriter(tensorboard_dir)
+    print(f"TensorBoard logging enabled! Directory: {tensorboard_dir}\n")
+    
+    # Log hyperparameters to TensorBoard
+    hparams = {
+        "env_name": env_name,
+        "num_epochs": num_epochs,
+        "num_cycles": num_cycles,
+        "num_episodes_per_cycle": num_episodes_per_cycle,
+        "num_updates_per_cycle": num_updates_per_cycle,
+        "max_episode_steps": max_episode_steps,
+        "goal_selection_strategy": goal_selection_strategy,
+        "n_sampled_goal": n_sampled_goal,
+        "num_parallel_envs": num_parallel_envs,
+        "actor_lr": actor_lr,
+        "critic_lr": critic_lr,
+        "gamma": gamma,
+        "tau": tau,
+        "buffer_size": buffer_size,
+        "batch_size": batch_size,
+        "hidden_dim": hidden_dim,
+        "noise_scale": noise_scale,
+        "seed": seed
+    }
+    writer.add_hparams(hparams, {})
+    
     if log_wandb:
         wandb.init(
             project="her-ddpg",
-            config={
-                "env_name": env_name,
-                "num_epochs": num_epochs,
-                "num_cycles": num_cycles,
-                "num_episodes_per_cycle": num_episodes_per_cycle,
-                "num_updates_per_cycle": num_updates_per_cycle,
-                "max_episode_steps": max_episode_steps,
-                "goal_selection_strategy": goal_selection_strategy,
-                "n_sampled_goal": n_sampled_goal,
-                "num_parallel_envs": num_parallel_envs,
-                "actor_lr": actor_lr,
-                "critic_lr": critic_lr,
-                "gamma": gamma,
-                "tau": tau,
-                "buffer_size": buffer_size,
-                "batch_size": batch_size,
-                "hidden_dim": hidden_dim,
-                "noise_scale": noise_scale,
-                "seed": seed
-            }
+            config=hparams
         )
         print("Weights & Biases logging enabled!\n")
     
@@ -407,6 +418,19 @@ def train_her_ddpg(
         print(f"  Total Steps: {total_steps}")
         print()
         
+        # Log to TensorBoard
+        writer.add_scalar("train/avg_reward", avg_train_reward, epoch)
+        writer.add_scalar("train/success_rate", avg_train_success, epoch)
+        writer.add_scalar("train/critic_loss", avg_critic_loss, epoch)
+        writer.add_scalar("train/actor_loss", avg_actor_loss, epoch)
+        writer.add_scalar("buffer/size", len(agent.replay_buffer), epoch)
+        writer.add_scalar("train/total_steps", total_steps, epoch)
+        
+        if eval_metrics:
+            writer.add_scalar("eval/success_rate", eval_metrics['eval_success_rate'], epoch)
+            writer.add_scalar("eval/avg_reward", eval_metrics['eval_avg_reward'], epoch)
+            writer.add_scalar("eval/std_reward", eval_metrics['eval_std_reward'], epoch)
+        
         if log_wandb:
             log_dict = {
                 "epoch": epoch + 1,
@@ -454,6 +478,9 @@ def train_her_ddpg(
     # Cleanup
     parallel_envs.close()
     eval_env.close()
+    
+    # Close TensorBoard writer
+    writer.close()
     
     if log_wandb:
         wandb.finish()
