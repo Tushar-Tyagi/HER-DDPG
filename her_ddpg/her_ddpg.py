@@ -27,7 +27,8 @@ class HER_DDPG:
         n_sampled_goal=4,
         goal_selection_strategy='future',
         reward_func=None,
-        device='cuda' if torch.cuda.is_available() else 'cpu'
+        device='cuda' if torch.cuda.is_available() else 'cpu',
+        use_her=True
     ):
         self.state_dim = state_dim
         self.action_dim = action_dim
@@ -61,36 +62,37 @@ class HER_DDPG:
             goal_dim=goal_dim,
             n_sampled_goal=n_sampled_goal,
             goal_selection_strategy=goal_selection_strategy,
-            reward_func=reward_func
+            reward_func=reward_func,
+            use_her=use_her
         )
         
     def select_action(self, state, goal, noise_scale=0.05, evaluate=False):
         """
-        Select action using the current policy.
+        Select action using the current policy with dual exploration strategy.
         
         Args:
             state: Current state
             goal: Desired goal
-            noise_scale: Scale of exploration noise
-            evaluate: If True, don't add noise
+            noise_scale: Scale of exploration noise (5% of action range)
+            evaluate: If True, don't add noise or random actions
             
         Returns:
             action: Selected action
         """
-        state = torch.FloatTensor(state).unsqueeze(0).to(self.device)
-        goal = torch.FloatTensor(goal).unsqueeze(0).to(self.device)
-        
-        # with 20% probability, randomly sample action from action space
-        if np.random.rand() < 0.2:
+        if not evaluate and np.random.random() < 0.2:
+            # With 20% probability, sample uniform random action from valid action space
             action = np.random.uniform(-self.max_action, self.max_action, size=self.action_dim)
         else:
+            # Otherwise use policy with Gaussian noise
+            state = torch.FloatTensor(state).unsqueeze(0).to(self.device)
+            goal = torch.FloatTensor(goal).unsqueeze(0).to(self.device)
+            
             with torch.no_grad():
                 action = self.actor(state, goal).cpu().numpy()[0]
-        
-        if not evaluate:
-            # Add Gaussian noise for exploration
-            noise = np.random.normal(0, noise_scale * self.max_action, size=action.shape)
-            action = np.clip(action + noise, -self.max_action, self.max_action)
+                if not evaluate:
+                    # Add Gaussian noise with 5% std dev of action range
+                    noise = np.random.normal(0, noise_scale * self.max_action, size=action.shape)
+                    action = np.clip(action + noise, -self.max_action, self.max_action)
         
         return action
     
@@ -115,8 +117,8 @@ class HER_DDPG:
         with torch.no_grad():
             # Compute target Q-value
             next_actions = self.actor_target(next_states, goals)
-            target_q = torch.clip(self.critic_target(next_states, next_actions, goals), -1/(1-self.gamma), 0)
-            target_q = rewards + (1 - dones) * self.gamma * target_q
+            target_q = self.critic_target(next_states, next_actions, goals)
+            target_q = torch.clip(rewards + (1 - dones) * self.gamma * target_q, -1/(1-self.gamma), 0)
         
         # Get current Q-value
         current_q = self.critic(states, actions, goals)

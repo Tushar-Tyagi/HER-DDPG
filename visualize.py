@@ -1,4 +1,5 @@
 import gymnasium as gym
+import gymnasium_robotics
 import numpy as np
 import torch
 import argparse
@@ -408,7 +409,7 @@ def visualize_goal_distribution(
 def main():
     parser = argparse.ArgumentParser(description='Visualize HER-DDPG Policy')
     parser.add_argument('--checkpoint', type=str, required=True, help='Path to model checkpoint')
-    parser.add_argument('--env', type=str, default='FetchReach-v2', help='Environment name')
+    parser.add_argument('--env', type=str, default='FetchPush-v4', help='Environment name')
     parser.add_argument('--mode', type=str, default='realtime', 
                        choices=['realtime', 'trajectory', 'distribution', 'learning_curves', 'all'],
                        help='Visualization mode')

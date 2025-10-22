@@ -6,6 +6,22 @@ PyTorch implementation of Hindsight Experience Replay (HER) combined with Deep D
 
 This project implements the [HER paper](https://arxiv.org/abs/1707.01495) which enables learning from sparse binary rewards by replaying episodes with different goals. The implementation includes comprehensive training, visualization, and analysis tools.
 
+## Supported Environments
+
+### 1. Gymnasium Robotics Environments
+- FetchReach-v2
+- FetchPush-v4
+- FetchSlide-v2
+- FetchPick-and-Place-v2
+
+### 2. Bit-Flipping Environment
+Implementation of the motivating example from Section 3.1 of the HER paper:
+- State space: {0,1}ⁿ (n-dimensional binary vectors)
+- Action space: {0,1,...,n-1} (flip i-th bit)
+- Reward: -1 until goal state is reached, 0 at goal
+- Challenge: Standard RL fails for n > 40 due to sparse rewards
+- Solution: HER learns efficiently by replaying with achieved states as goals
+
 ## Installation
 
 ```bash
@@ -16,7 +32,7 @@ pip install -e .
 
 ## Usage
 
-### Training
+### Training on Fetch Environments
 
 Basic training with default parameters:
 ```bash
@@ -26,7 +42,7 @@ python train.py --env FetchReach-v2 --epochs 200 --strategy future
 Advanced training with parallel environments and custom hyperparameters:
 ```bash
 python train.py \
-    --env FetchPush-v2 \
+    --env FetchPush-v4 \
     --epochs 200 \
     --num-parallel 8 \
     --strategy future \
@@ -37,9 +53,32 @@ python train.py \
     --wandb  # Enable Weights & Biases logging
 ```
 
-Quick test run:
+### Training on Bit-Flipping Environment
+
+Train with different bit lengths (n):
 ```bash
-python train.py --epochs 10 --cycles 10 --num-parallel 2
+# Start with small n
+python train.py --bitflip --n-bits 10
+
+# Medium difficulty
+python train.py --bitflip --n-bits 30
+
+# Challenging case from paper
+python train.py --bitflip --n-bits 50
+```
+
+Additional parameters for bit-flipping:
+```bash
+python train.py \
+    --bitflip \
+    --n-bits 40 \
+    --epochs 200 \
+    --strategy future \
+    --n-goals 4 \
+    --actor-lr 1e-3 \
+    --critic-lr 1e-3 \
+    --batch-size 256 \
+    --num-parallel 4
 ```
 
 ### Monitoring Training Progress
@@ -93,11 +132,31 @@ Visualization outputs include:
 │   ├── her_ddpg.py        # Main agent implementation
 │   ├── replay_buffer.py    # HER replay buffer
 │   ├── environments/       # Environment wrappers
+│   │   ├── parallel_env.py # Parallel environment wrapper
+│   │   └── bit_flip_env.py # Bit-flipping environment
 │   └── networks/          # Actor and critic networks
 ├── checkpoints/           # Saved model checkpoints
 ├── runs/                  # TensorBoard logs
 ├── visualizations/        # Generated visualizations
 ├── tests/                # Unit tests
+└── requirements.txt      # Project dependencies
+
+## HER Strategies
+
+The implementation supports multiple HER strategies for sampling additional goals:
+- `future`: Sample goals from future states in the same episode (default)
+- `final`: Use the final achieved state as goal
+- `episode`: Sample goals from any state in the episode
+- `random`: Sample goals from any state seen during training
+
+## References
+
+1. [Hindsight Experience Replay (Andrychowicz et al., 2017)](https://arxiv.org/abs/1707.01495)
+2. [DDPG (Lillicrap et al., 2015)](https://arxiv.org/abs/1509.02971)
+
+## License
+
+This project is licensed under the MIT License - see the LICENSE file for details
 ├── train.py              # Training script
 └── visualize.py          # Visualization tools
 ```

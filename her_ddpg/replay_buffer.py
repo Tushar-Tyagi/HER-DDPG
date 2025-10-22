@@ -17,7 +17,8 @@ class HindsightExperienceReplayBuffer:
         goal_dim,
         n_sampled_goal=4,
         goal_selection_strategy='future',
-        reward_func=None
+        reward_func=None,
+        use_her=True
     ):
         """
         Args:
@@ -46,7 +47,7 @@ class HindsightExperienceReplayBuffer:
         self.goals = np.zeros((buffer_size, goal_dim))
         self.achieved_goals = np.zeros((buffer_size, goal_dim))
         self.next_achieved_goals = np.zeros((buffer_size, goal_dim))
-        
+        self.use_her = use_her
         self.ptr = 0
         self.size = 0
         
@@ -103,6 +104,8 @@ class HindsightExperienceReplayBuffer:
                 dones[t], goals[t], achieved_goals[t], next_achieved_goals[t]
             )
         
+        
+        
         # HER: Store additional transitions with relabeled goals
         for t in range(episode_length):
             # Sample additional goals for replay
@@ -146,7 +149,7 @@ class HindsightExperienceReplayBuffer:
         self.ptr += 1
         self.size = min(self.size + 1, self.buffer_size)
     
-    def _sample_goals(self, t, episode_length, achieved_goals):
+    def _sample_goals(self, t, episode_length, achieved_goals, ):
         """
         Sample goals for HER according to the goal selection strategy.
         
@@ -159,7 +162,9 @@ class HindsightExperienceReplayBuffer:
             List of sampled goals
         """
         sampled_goals = []
-        
+
+        if not self.use_her:
+            return sampled_goals
         for _ in range(self.n_sampled_goal):
             if self.goal_selection_strategy == 'final':
                 # Use the final achieved state as goal
@@ -201,12 +206,47 @@ class HindsightExperienceReplayBuffer:
     
     def sample(self, batch_size, device='cpu'):
         """
-        Sample a batch of transitions from the buffer.
+        Sample a batch of transitions from the buffer with 4:1 ratio of
+        regular to HER transitions.
+        
+        Args:
+            batch_size: Number of transitions to sample
+            device: Device to put the tensors on
         
         Returns:
-            Dictionary with batched transitions
+            Dictionary with batched transitions and transition types
         """
-        indices = np.random.randint(0, self.size, size=batch_size)
+        if self.size == 0:
+            return None
+            
+        # Calculate number of regular and HER transitions (4:1 ratio)
+        n_regular = int(0.8 * batch_size)  # 80% regular
+        n_her = batch_size - n_regular     # 20% HER
+        
+        # First, identify all HER transitions
+        all_indices = np.arange(self.size)
+        is_her_transition = np.array([
+            not np.array_equal(self.goals[idx], self.achieved_goals[idx])
+            for idx in all_indices
+        ])
+        
+        her_available = all_indices[is_her_transition]
+        regular_available = all_indices[~is_her_transition]
+        
+        if len(her_available) > 0:
+            # Sample HER transitions
+            her_indices = np.random.choice(her_available, size=min(n_her, len(her_available)), replace=True)
+        else:
+            # If no HER transitions available, use regular ones
+            her_indices = np.array([], dtype=np.int64)
+            n_regular = batch_size  # Use all regular if no HER available
+        
+        # Sample regular transitions
+        regular_indices = np.random.choice(regular_available, size=n_regular, replace=True)
+        
+        # Combine and shuffle indices
+        indices = np.concatenate([regular_indices, her_indices])
+        np.random.shuffle(indices)  # Shuffle to avoid any potential bias
         
         batch = {
             'states': torch.FloatTensor(self.states[indices]).to(device),
